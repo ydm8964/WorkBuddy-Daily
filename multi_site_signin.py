@@ -86,14 +86,14 @@ def build_sites():
         },
         {
             "name": "CrabPT",
-            "url": env("CRABPT_URL", "https://crabpt.xyz/attendance.php"),
+            "url": env("CRABPT_URL", "https://crabpt.vip/attendance.php"),
             "method": env("CRABPT_METHOD", "GET").upper(),
             "cookie": env("CRABPT_COOKIE"),
             "data": env("CRABPT_DATA"),
             "success": parse_keywords("CRABPT_SUCCESS_KEYWORDS",
                                       ["签到成功", "已签到", "今日已签到", "打卡成功"]),
             "fail": parse_keywords("CRABPT_FAIL_KEYWORDS",
-                                   ["未登录", "请先登录", "登录超时", "cookie"]),
+                                   ["未登录", "请先登录", "登录超时"]),
             "required": "CRABPT_COOKIE",
         },
         {
@@ -105,7 +105,7 @@ def build_sites():
             "success": parse_keywords("SWITCH520_SUCCESS_KEYWORDS",
                                       ["签到成功", "已签到", "今日已签到", "签到"]),
             "fail": parse_keywords("SWITCH520_FAIL_KEYWORDS",
-                                   ["未登录", "请先登录", "登录", "error"]),
+                                   ["未登录", "请先登录", "error"]),
             "required": "SWITCH520_COOKIE",
         },
     ]
@@ -221,11 +221,11 @@ def main():
 
     # --- PT 站 & switch520 ---
     for site in build_sites():
-        total += 1
         if not site["cookie"]:
             print(f"⏭️  {site['name']}: 未配置 Cookie，跳过")
             report.append(f"⏭️ {site['name']}: 未配置 Cookie，跳过")
             continue
+        total += 1
         # 随机延迟，降低风控概率
         time.sleep(random.uniform(1.0, 2.5))
         success, msg = do_signin(site)
