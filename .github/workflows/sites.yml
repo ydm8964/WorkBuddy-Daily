@@ -1,0 +1,33 @@
+name: 🔥 Multi-Site Signin
+
+on:
+  schedule:
+    # 北京时间 17:00 = UTC 09:00
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  signin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install requests
+      - name: Run multi-site signin
+        env:
+          HDTIME_COOKIE: ${{ secrets.HDTIME_COOKIE }}
+          CRABPT_COOKIE: ${{ secrets.CRABPT_COOKIE }}
+          SWITCH520_COOKIE: ${{ secrets.SWITCH520_COOKIE }}
+          V2FREE_USER: ${{ secrets.V2FREE_USER }}
+          V2FREE_PASSWORD: ${{ secrets.V2FREE_PASSWORD }}
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          BARK_URL: ${{ secrets.BARK_URL }}
+          WECOM_WEBHOOK: ${{ secrets.WECOM_WEBHOOK }}
+        run: |
+          python multi_site_signin.py
