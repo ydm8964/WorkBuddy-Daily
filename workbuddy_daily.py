@@ -690,15 +690,23 @@ def queryUsage(s):
 
 # ---------- 各任务配方（全部经过实测） ----------
 def t_sign(s, uid, nick, log):
+    """每日签到。⚠️ 接口对「已签到」返回的 code 不是 0/200，
+    日志必须区分三种情况：✅=新积分入账 / ☑️=今日早前已完成 / ⚠️=需人工关注。
+    判断签到是否真实入账，以本行日志为准，不要只看对勾。"""
     r = s.post(BASE + "/v2/billing/meter/daily-checkin", json={}, timeout=20, verify=False)
     try:
         d = r.json()
+        data = d.get("data") or {}
         if d.get("code") in (0, 200):
-            log("   ✅签到成功 +%s积分 连签%s天" % (d.get("data", {}).get("credit", "?"), d.get("data", {}).get("streak_days", "?")))
+            log("   ✅签到成功 +%s积分 连签%s天" % (data.get("credit", "?"), data.get("streak_days", "?")))
         else:
-            log("   ✅签到: %s" % (d.get("msg", "")[:40] or "已签到"))
+            msg = str(d.get("msg", "") or "已签到")
+            if "已签到" in msg or "已签" in msg:
+                log("   ☑️ 今日已签到（积分已在早前入账，无需重复）")
+            else:
+                log("   ⚠️ 签到未入账: %s" % msg[:40])
     except Exception:
-        log("   签到请求失败")
+        log("   ⚠️ 签到请求失败")
 
 
 def t_accept_all(s, uid, nick, log):
