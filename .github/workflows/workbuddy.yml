@@ -77,7 +77,7 @@ jobs:
           print("准备回写 %d 个账号的刷新令牌" % len(parts))
           PY
           if [ -s /tmp/rt_payload.txt ]; then
-            gh secret set WORKBUDDY_REFRESH_TOKEN --body-file /tmp/rt_payload.txt --repo "$GITHUB_REPOSITORY"
+            gh secret set WORKBUDDY_REFRESH_TOKEN --body "$(cat /tmp/rt_payload.txt)" --repo "$GITHUB_REPOSITORY"
             echo "✅ WORKBUDDY_REFRESH_TOKEN 已更新为轮换后的最新令牌"
           fi
 
