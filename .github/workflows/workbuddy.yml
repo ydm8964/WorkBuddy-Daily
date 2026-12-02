@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  secrets: write
 
 concurrency:
   group: workbuddy
@@ -39,7 +40,43 @@ jobs:
           PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
         run: python workbuddy_daily.py
 
-      # ⚠️ 仅在【私有仓库】中持久化令牌状态；公开仓库会跳过，避免 RT 泄露
+      # ⚠️ 续期接口会「轮换」刷新令牌：每次刷新签发新 RT，旧 RT 随即进入失效倒计时。
+      #    公开仓库无法把 wb_refresh_tokens.json 提交回仓库，因此必须把轮换后的新 RT
+      #    加密写回 Actions Secret，否则 Secret 里的旧 RT 会在几次运行后耗尽时效，
+      #    导致 "invalid_grant: Stale token" 而签到失败。
+      - name: Sync rotated refresh token back to Secret
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          if [ ! -f wb_refresh_tokens.json ]; then
+            echo "ℹ️ 未生成 wb_refresh_tokens.json，跳过令牌回写"
+            exit 0
+          fi
+          python - <<'PY'
+          import json, os
+          store = json.load(open("wb_refresh_tokens.json", encoding="utf-8"))
+          parts = []
+          for user, ent in store.items():
+              rt = (ent or {}).get("refresh_token") or ""
+              at = (ent or {}).get("access_token") or ""
+              if not rt:
+                  continue
+              parts.append("%s:%s:%s" % (user, at, rt) if at else "%s:%s" % (user, rt))
+          if not parts:
+              print("ℹ️ 状态文件中没有可用的刷新令牌")
+              raise SystemExit(0)
+          with open("/tmp/rt_payload.txt", "w", encoding="utf-8") as f:
+              f.write("\n".join(parts))
+          print("准备回写 %d 个账号的刷新令牌" % len(parts))
+          PY
+          if [ -s /tmp/rt_payload.txt ]; then
+            gh secret set WORKBUDDY_REFRESH_TOKEN --body-file /tmp/rt_payload.txt
+            echo "✅ WORKBUDDY_REFRESH_TOKEN 已更新为轮换后的最新令牌"
+          fi
+
+      # ⚠️ 仅在【私有仓库】中持久化令牌状态；公开仓库会自动跳过，避免 RT 泄露
       - name: Persist token state (private repo only)
         if: always() && github.event.repository.private == true
         run: |
