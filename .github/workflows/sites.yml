@@ -24,6 +24,8 @@ jobs:
           HDTIME_COOKIE: ${{ secrets.HDTIME_COOKIE }}
           CRABPT_COOKIE: ${{ secrets.CRABPT_COOKIE }}
           SWITCH520_COOKIE: ${{ secrets.SWITCH520_COOKIE }}
+          SWITCH520_USER: ${{ secrets.SWITCH520_USER }}
+          SWITCH520_PASS: ${{ secrets.SWITCH520_PASS }}
           V2FREE_USER: ${{ secrets.V2FREE_USER }}
           V2FREE_PASSWORD: ${{ secrets.V2FREE_PASSWORD }}
           PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
