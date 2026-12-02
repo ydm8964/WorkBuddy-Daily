@@ -46,6 +46,8 @@ jobs:
       #    注意：GITHUB_TOKEN 没有 secrets 写权限，需用 PAT（GH_PAT）调用 gh secret set。
       - name: Sync rotated refresh token back to Secret
         if: always() && github.event_name != 'pull_request'
+        # 回写失败不应把「签到已成功」的一轮标记为 failure，只告警不阻断
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
