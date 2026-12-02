@@ -10,7 +10,6 @@ on:
 
 permissions:
   contents: write
-  secrets: write
 
 concurrency:
   group: workbuddy
@@ -44,23 +43,29 @@ jobs:
       #    公开仓库无法把 wb_refresh_tokens.json 提交回仓库，因此必须把轮换后的新 RT
       #    加密写回 Actions Secret，否则 Secret 里的旧 RT 会在几次运行后耗尽时效，
       #    导致 "invalid_grant: Stale token" 而签到失败。
+      #    注意：GITHUB_TOKEN 没有 secrets 写权限，需用 PAT（GH_PAT）调用 gh secret set。
       - name: Sync rotated refresh token back to Secret
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
           set -e
+          if [ -z "$GH_TOKEN" ]; then
+            echo "⚠️ 未配置 GH_PAT，跳过令牌回写"
+            exit 0
+          fi
           if [ ! -f wb_refresh_tokens.json ]; then
             echo "ℹ️ 未生成 wb_refresh_tokens.json，跳过令牌回写"
             exit 0
           fi
           python - <<'PY'
-          import json, os
+          import json
           store = json.load(open("wb_refresh_tokens.json", encoding="utf-8"))
           parts = []
           for user, ent in store.items():
-              rt = (ent or {}).get("refresh_token") or ""
-              at = (ent or {}).get("access_token") or ""
+              ent = ent or {}
+              rt = ent.get("refresh_token") or ""
+              at = ent.get("access_token") or ""
               if not rt:
                   continue
               parts.append("%s:%s:%s" % (user, at, rt) if at else "%s:%s" % (user, rt))
@@ -72,7 +77,7 @@ jobs:
           print("准备回写 %d 个账号的刷新令牌" % len(parts))
           PY
           if [ -s /tmp/rt_payload.txt ]; then
-            gh secret set WORKBUDDY_REFRESH_TOKEN --body-file /tmp/rt_payload.txt
+            gh secret set WORKBUDDY_REFRESH_TOKEN --body-file /tmp/rt_payload.txt --repo "$GITHUB_REPOSITORY"
             echo "✅ WORKBUDDY_REFRESH_TOKEN 已更新为轮换后的最新令牌"
           fi
 
