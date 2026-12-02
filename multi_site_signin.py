@@ -168,12 +168,14 @@ def build_sites():
             "ajax_url": env("SWITCH520_AJAX_URL",
                             "https://www.switch520.org/wp-admin/admin-ajax.php"),
             "method": "GET",
-            "cookie": env("SWITCH520_COOKIE"),
+            "user": env("SWITCH520_USER"),           # 账密优先：自动登录，rememberme=1 下 cookie 有效 14 天
+            "pass": env("SWITCH520_PASS"),
+            "cookie": env("SWITCH520_COOKIE"),       # 兜底：短效登录 Cookie（未勾记住我仅 48h）
             "data": None,
             "success": [],                           # ripro_ajax 类型用 JSON status 判定
             "fail": parse_keywords("SWITCH520_FAIL_KEYWORDS",
                                    ["请先登录", "用户名或密码", "login_form"]),
-            "required": "SWITCH520_COOKIE",
+            "required": "SWITCH520_USER 或 SWITCH520_COOKIE",
         },
     ]
 
@@ -205,48 +207,78 @@ def _signin_keyword(site):
 
 def _signin_ripro(site):
     """switch520 (Ripro-v2 主题)：
-    GET /user/coin 提取 go-user-qiandao 的 data-nonce →
-    POST /wp-admin/admin-ajax.php {action: user_qiandao, nonce}
+    登录方式二选一：
+      1) 账密自动登录（推荐）：POST admin-ajax {action:user_login, username, password, rememberme:1}
+         登录成功由 Session 自动持有 Cookie（rememberme 下 14 天有效）。
+      2) 浏览器 Cookie 兜底：直接以 Cookie 访问（未勾「记住我」的 Cookie 仅 48h 有效）。
+    签到: GET /user/coin 提取 go-user-qiandao 的 data-nonce →
+          POST /wp-admin/admin-ajax.php {action: user_qiandao, nonce}
     响应: {"status":"1","msg":"签到成功，奖励已到账：0.5金币"}
           {"status":"0","msg":"今日已签到，请明日再来"}
     已签到时页面按钮自带 disabled 属性。
     """
     name = site["name"]
-    headers = {"User-Agent": UA, "Cookie": site["cookie"],
-               "Referer": site["url"].rsplit("/", 1)[0] + "/"}
+    base = site["url"].rsplit("/", 1)[0] + "/"
+    s = requests.Session()
+    s.headers.update({"User-Agent": UA, "Referer": base})
 
-    # 1) 打开用户页
-    resp, err = http_request("GET", site["url"], headers=headers, label=name)
+    cookie = site.get("cookie")
+    user = site.get("user")
+    pwd = site.get("pass")
+
+    # 1) 建立登录态
+    if user and pwd:
+        r, err = http_request("POST", site["ajax_url"], session=s,
+                              headers={"User-Agent": UA, "Referer": base},
+                              data={"action": "user_login", "username": user,
+                                    "password": pwd, "rememberme": "1"},
+                              label=name + "-登录")
+        if r is None:
+            return False, f"登录请求异常: {err}"
+        try:
+            d = json.loads((r.text or "").strip())
+        except Exception:
+            return False, f"登录响应非 JSON: HTTP {r.status_code} {(r.text or '')[:60]}"
+        if str(d.get("status")) != "1":
+            return False, f"登录失败: {str(d.get('msg', ''))[:50]}（请核对 SWITCH520_USER/PASS）"
+        login_note = "账密登录成功"
+    elif cookie:
+        s.headers["Cookie"] = cookie
+        login_note = "Cookie 模式"
+    else:
+        return False, f"未配置 {site['required']}（跳过）"
+
+    # 2) 打开用户页
+    resp, err = http_request("GET", site["url"], session=s, label=name)
     if resp is None:
         return False, f"页面请求异常: {err}"
     page = resp.text or ""
     if resp.status_code != 200:
         return False, f"页面 HTTP {resp.status_code}"
 
-    # 2) 登录态检查
+    # 3) 登录态检查（未登录页含 login-btn 且无退出标记）
     for kw in site["fail"]:
         if kw in page:
-            return False, f"命中失败标识「{kw}」（Cookie 可能已过期）"
+            return False, f"命中失败标识「{kw}」（登录态异常）"
+    if "login-btn" in page and "wp-logout" not in page:
+        if cookie and not (user and pwd):
+            return False, "Cookie 已失效（页面处于未登录状态，未勾记住我的 Cookie 仅 48h）——建议改配 SWITCH520_USER/PASS 账密"
+        return False, "登录后仍为未登录状态（站点可能开启风控，请人工核对）"
 
-    # 3) 提取签到按钮 nonce
+    # 4) 提取签到按钮 nonce
     m = re_search_nonce(page)
     if not m:
-        nonce = None
-    else:
-        nonce, disabled = m
-
-    if not nonce:
-        # 没有签到按钮：要么页面改版，要么已被签到且按钮消失
         if "coin" in page.lower() and "wp-logout" in page:
             return True, "页面无签到按钮（可能今日已完成）"
         return False, "未找到签到按钮（页面可能改版，请人工核对）"
+    nonce, disabled = m
 
     if disabled:
         return True, "今日已签到（按钮为禁用状态）"
 
-    # 4) 执行真实签到
-    resp2, err2 = http_request("POST", site["ajax_url"],
-                               headers={**headers, "X-Requested-With": "XMLHttpRequest"},
+    # 5) 执行真实签到
+    resp2, err2 = http_request("POST", site["ajax_url"], session=s,
+                               headers={"User-Agent": UA, "X-Requested-With": "XMLHttpRequest"},
                                data={"action": "user_qiandao", "nonce": nonce},
                                label=name + "-签到")
     if resp2 is None:
@@ -434,9 +466,10 @@ def main():
 
     # --- PT 站 & switch520 ---
     for site in build_sites():
-        if not site["cookie"]:
-            print(f"⏭️  {site['name']}: 未配置 Cookie，跳过")
-            report.append(f"⏭️ {site['name']}: 未配置 Cookie，跳过")
+        has_cred = bool(site.get("cookie") or (site.get("user") and site.get("pass")))
+        if not has_cred:
+            print(f"⏭️  {site['name']}: 未配置凭据，跳过")
+            report.append(f"⏭️ {site['name']}: 未配置凭据，跳过")
             continue
         total += 1
         # 随机延迟，降低风控概率
