@@ -376,7 +376,7 @@ def v2free_signin(accounts):
                 except Exception:
                     break
             msg = str(d2.get("msg", ""))
-            if d2.get("ret") == 1 or "已签到" in msg or "已經簽到" in msg or "已经签到" in msg:
+            if d2.get("ret") == 1 or any(k in msg for k in ("已签到", "已經簽到", "已经签到", "签到过", "簽到過")):
                 results.append((email, True, f"签到成功: {msg[:60] or '已签到'}"))
             else:
                 results.append((email, False, f"签到失败: {msg[:60] or r2.text[:60]}"))
